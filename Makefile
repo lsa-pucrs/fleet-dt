@@ -28,7 +28,8 @@ LIBOBJ  = $(LIBSRC:.c=.o)
 # The injector is a tool, not part of the library: it belongs to the Section
 # V-B campaign rather than to the model. It is compiled once and linked into
 # whatever needs it.
-TOOLSRC = tools/injector/injector.c tools/worldgen/worldgen.c
+TOOLSRC = tools/injector/injector.c tools/worldgen/worldgen.c \
+          tools/vessel3dof/vessel3dof.c
 TOOLOBJ = $(TOOLSRC:.c=.o)
 
 # Adapters with no external dependency: the Ardupilot link (MAVLink framing
