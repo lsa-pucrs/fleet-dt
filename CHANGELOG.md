@@ -7,6 +7,10 @@ this project adheres to [SemVer](https://semver.org/).
 
 ### Added
 
+- `tools/netem/fdt_netem.sh`: link outages. With `FDT_NETEM_OUTAGE_MS=D` and
+  `FDT_NETEM_OUTAGE_EVERY_MS=P` the emulated link delivers nothing, in both
+  directions, for D ms out of every P ms. Section III gives the bridge its
+  reason in "temporary connection instability"; this is that condition.
 - `tools/netem`: one broker and one bridge per boat, as in Section III of
   the paper. `FDT_NETEM_BOATS=N` starts N boat brokers on consecutive ports,
   each bridging only the topics of its vessel; `fdt_linkrun boat
