@@ -3,6 +3,7 @@
  * @brief The two ends of the emulated-network experiment.
  *
  *   fdt_linkrun boat   --host H --port P --vessels N --seconds S [--raw]
+ *                      [--broker-per-vessel]
  *   fdt_linkrun ground --host H --port P --vessels N --seconds S
  *                      [--drop none|order|age] [--max-age MS] [--newest]
  *
@@ -137,26 +138,42 @@ static void on_act(const char *topic, const uint8_t *buf, size_t len,
     }
 }
 
+/* With per_vessel, vessel v has its own broker at port + v, as in the paper,
+ * where every boat runs a broker bridged to the ground one. Otherwise all
+ * the vessels publish to one broker and share its bridge. */
 static int run_boat(const char *host, int port, unsigned vessels,
-                    unsigned seconds, int raw)
+                    unsigned seconds, int raw, int per_vessel)
 {
-    static fdt_regpub_t rp[MAX_VESSELS];
-    static boat_ctx_t   ctx;
-    fdt_transport_t     tr;
+    static fdt_regpub_t    rp[MAX_VESSELS];
+    static boat_ctx_t      ctx;
+    static fdt_transport_t trs[MAX_VESSELS];
+    const unsigned         ntr = per_vessel ? vessels : 1;
     const double hz[FDT_SENSOR_COUNT] = { 1000.0, 10.0, 50.0, 10.0 };
     /* Period of each sensor in milliseconds, indexed by fdt_sensor_t. */
     const unsigned period_ms[FDT_SENSOR_COUNT] = { 1, 100, 20, 100 };
 
-    if (bag_init(&ctx.rtt, MAX_SAMPLES) != 0 ||
-        fdt_mqtt_open(host, port, "fdt-linkrun-boat", &tr) != 0) {
-        fprintf(stderr, "boat: cannot reach the broker at %s:%d\n", host, port);
+    if (bag_init(&ctx.rtt, MAX_SAMPLES) != 0) {
         return 1;
     }
-    if (tr.subscribe(tr.self, "fleet/+/" FDT_TOPIC_ACT, on_act, &ctx) != 0) {
-        return 1;
+    for (unsigned k = 0; k < ntr; k++) {
+        char id[40], topic[48];
+        (void)snprintf(id, sizeof id, "fdt-linkrun-boat-%u", k);
+        if (per_vessel) {
+            (void)snprintf(topic, sizeof topic, "fleet/%u/" FDT_TOPIC_ACT, k);
+        } else {
+            (void)snprintf(topic, sizeof topic, "fleet/+/" FDT_TOPIC_ACT);
+        }
+        if (fdt_mqtt_open(host, port + (int)k, id, &trs[k]) != 0) {
+            fprintf(stderr, "boat: cannot reach the broker at %s:%d\n", host,
+                    port + (int)k);
+            return 1;
+        }
+        if (trs[k].subscribe(trs[k].self, topic, on_act, &ctx) != 0) {
+            return 1;
+        }
     }
     for (unsigned v = 0; v < vessels; v++) {
-        if (fdt_regpub_init(&rp[v], &tr, v, hz, raw) != 0) {
+        if (fdt_regpub_init(&rp[v], &trs[per_vessel ? v : 0], v, hz, raw) != 0) {
             return 1;
         }
     }
@@ -177,7 +194,20 @@ static int run_boat(const char *host, int port, unsigned vessels,
             }
             while (now < due) {
                 const uint64_t left_ms = (due - now) / 1000000ull;
-                (void)tr.poll(tr.self, (left_ms > 0) ? (int)left_ms : 0);
+                /* One transport: block in its poll. Several: sweep them
+                 * without blocking and nap a millisecond. */
+                if (ntr == 1) {
+                    (void)trs[0].poll(trs[0].self,
+                                      (left_ms > 0) ? (int)left_ms : 0);
+                } else {
+                    for (unsigned k = 0; k < ntr; k++) {
+                        (void)trs[k].poll(trs[k].self, 0);
+                    }
+                    if (left_ms > 0) {
+                        const struct timespec ms1 = { 0, 1000000L };
+                        nanosleep(&ms1, NULL);
+                    }
+                }
                 if (left_ms == 0) {
                     const struct timespec nap = { 0, (long)(due - now) };
                     nanosleep(&nap, NULL);
@@ -200,14 +230,22 @@ static int run_boat(const char *host, int port, unsigned vessels,
             }
         }
         if (ms % TICK_MS == 0 || raw) {
-            (void)tr.poll(tr.self, 0);
+            for (unsigned k = 0; k < ntr; k++) {
+                (void)trs[k].poll(trs[k].self, 0);
+            }
         }
     }
 
     /* Let the last answers arrive. */
     const uint64_t end = mono_ns() + 3000000000ull;
     while (mono_ns() < end) {
-        (void)tr.poll(tr.self, 20);
+        for (unsigned k = 0; k < ntr; k++) {
+            (void)trs[k].poll(trs[k].self, (ntr == 1) ? 20 : 0);
+        }
+        if (ntr > 1) {
+            const struct timespec ms1 = { 0, 1000000L };
+            nanosleep(&ms1, NULL);
+        }
     }
 
     uint64_t msgs = 0, bytes = 0, refused = 0;
@@ -216,14 +254,16 @@ static int run_boat(const char *host, int port, unsigned vessels,
         bytes   += fdt_regpub_bytes(&rp[v]);
         refused += fdt_regpub_refused(&rp[v]);
     }
-    printf("end=boat vessels=%u seconds=%u raw=%d messages=%llu bytes=%llu "
-           "refused=%llu late_ms=%llu acts=%llu",
-           vessels, seconds, raw, (unsigned long long)msgs,
+    printf("end=boat vessels=%u seconds=%u raw=%d brokers=%u messages=%llu "
+           "bytes=%llu refused=%llu late_ms=%llu acts=%llu",
+           vessels, seconds, raw, ntr, (unsigned long long)msgs,
            (unsigned long long)bytes, (unsigned long long)refused,
            (unsigned long long)late_ms, (unsigned long long)ctx.acts);
     bag_print(&ctx.rtt, "rtt");
     printf("\n");
-    fdt_mqtt_close(&tr);
+    for (unsigned k = 0; k < ntr; k++) {
+        fdt_mqtt_close(&trs[k]);
+    }
     return 0;
 }
 
@@ -365,6 +405,7 @@ int main(int argc, char **argv)
 {
     const char *host = "127.0.0.1", *drop = "none";
     int         port = 1883, raw = 0, newest = 0, max_age = 250;
+    int         per_vessel = 0;
     unsigned    vessels = 1, seconds = 10;
 
     if (argc < 2) {
@@ -386,6 +427,8 @@ int main(int argc, char **argv)
             max_age = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--raw") == 0) {
             raw = 1;
+        } else if (strcmp(argv[i], "--broker-per-vessel") == 0) {
+            per_vessel = 1;
         } else if (strcmp(argv[i], "--newest") == 0) {
             newest = 1;
         } else {
@@ -398,7 +441,7 @@ int main(int argc, char **argv)
         return 2;
     }
     if (strcmp(argv[1], "boat") == 0) {
-        return run_boat(host, port, vessels, seconds, raw);
+        return run_boat(host, port, vessels, seconds, raw, per_vessel);
     }
     if (strcmp(argv[1], "ground") == 0) {
         return run_ground(host, port, vessels, seconds, drop, max_age, newest);
@@ -406,6 +449,7 @@ int main(int argc, char **argv)
 usage:
     fprintf(stderr,
             "usage: %s boat   --host H --port P --vessels N --seconds S [--raw]\n"
+            "                 [--broker-per-vessel]\n"
             "       %s ground --host H --port P --vessels N --seconds S\n"
             "                 [--drop none|order|age] [--max-age MS] [--newest]\n",
             argv[0], argv[0]);

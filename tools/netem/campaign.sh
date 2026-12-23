@@ -26,6 +26,7 @@ out=${1:?usage: campaign.sh OUT.csv}
 : "${NODELAY:=0}"                     # set_tcp_nodelay of both brokers
 : "${MAX_AGE:=250}"                   # ms, for the drop by age
 : "${SECONDS_RUN:=20}"                # seconds the boats publish
+: "${PER_BOAT:=1}"                    # 1: one broker and one bridge per boat
 : "${REPS:=1}"
 : "${DRY:=0}"
 
@@ -58,6 +59,7 @@ for nd in $NODELAY; do for rep in $(seq 1 "$REPS"); do
     [ "$nd" = 1 ] && conf="$conf
 set_tcp_nodelay true"
     bflags=""; [ "$g" = 0 ] && bflags="--raw"
+    if [ "$PER_BOAT" = 1 ]; then bflags="$bflags --broker-per-vessel"; export FDT_NETEM_BOATS=$v; else unset FDT_NETEM_BOATS; fi
     gflags="--drop $dr --max-age $MAX_AGE"; [ "$nw" = 1 ] && gflags="$gflags --newest"
     jitter=$(( d / 10 ))
     tmp=$(mktemp)
