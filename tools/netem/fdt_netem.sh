@@ -75,6 +75,8 @@ ip addr add $BOAT_IP/24 dev fdt-boat && ip link set fdt-boat up
 $GNS ip link set lo up
 $GNS ip addr add $GROUND_IP/24 dev fdt-ground && $GNS ip link set fdt-ground up
 
+# Packets each end of the link may hold; 1000 is the default of netem.
+QUEUE=${FDT_NETEM_QUEUE:-1000}
 NETEM=""
 [ "$DELAY" != 0 ] && NETEM="$NETEM delay ${DELAY}ms"
 [ "$DELAY" != 0 ] && [ "$JITTER" != 0 ] && NETEM="$NETEM ${JITTER}ms"
@@ -95,15 +97,15 @@ if [ "$OUT_MS" != 0 ] && { [ "$OUT_EVERY" = 0 ] || [ "$OUT_MS" -ge "$OUT_EVERY" 
 fi
 if [ -n "$NETEM" ] || [ "$OUT_MS" != 0 ]; then
     # shellcheck disable=SC2086
-    tc qdisc add dev fdt-boat root netem limit 100000 $NETEM || exit 5
+    tc qdisc add dev fdt-boat root netem limit $QUEUE $NETEM || exit 5
     # shellcheck disable=SC2086
-    $GNS tc qdisc add dev fdt-ground root netem limit 100000 $NETEM || exit 5
+    $GNS tc qdisc add dev fdt-ground root netem limit $QUEUE $NETEM || exit 5
 fi
 link_set() {  # $1: extra netem words, empty for the working link
     # shellcheck disable=SC2086
-    tc qdisc change dev fdt-boat root netem limit 100000 $NETEM_BASE $1
+    tc qdisc change dev fdt-boat root netem limit $QUEUE $NETEM_BASE $1
     # shellcheck disable=SC2086
-    $GNS tc qdisc change dev fdt-ground root netem limit 100000 $NETEM_BASE $1
+    $GNS tc qdisc change dev fdt-ground root netem limit $QUEUE $NETEM_BASE $1
 }
 ms_sleep() { sleep "$(printf '%d.%03d' $(($1 / 1000)) $(($1 % 1000)))"; }
 
@@ -182,6 +184,20 @@ if [ "$OUT_MS" != 0 ]; then
             ms_sleep $((OUT_EVERY - OUT_MS))
         done
     ) &
+    PIDS="$PIDS $!"
+fi
+
+# Camera feeds: FDT_NETEM_VIDEO_STREAMS=N streams of FDT_NETEM_VIDEO_KBIT
+# kbit/s each, from the boat side to the ground side, over the same link.
+# The count the sink received lands in FDT_NETEM_VIDEO_OUT when set.
+VID_N=${FDT_NETEM_VIDEO_STREAMS:-0}
+VID_K=${FDT_NETEM_VIDEO_KBIT:-12500}
+if [ "$VID_N" != 0 ]; then
+    VL="$(dirname "$0")/fdt_videoload"
+    [ -x "$VL" ] || { echo "$0: build fdt_videoload first: make linkrun" >&2; exit 3; }
+    $GNS "$VL" sink 30000 > "${FDT_NETEM_VIDEO_OUT:-/dev/null}" &
+    PIDS="$PIDS $!"
+    "$VL" send "$GROUND_IP" 30000 "$VID_K" "$VID_N" &
     PIDS="$PIDS $!"
 fi
 

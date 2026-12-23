@@ -18,6 +18,8 @@ out=${1:?usage: campaign.sh OUT.csv}
 : "${OUTAGES:=0:0 250:2000 600:60000 1200:60000 5000:60000 30000:120000}"
                                       # D:P, the link is down D ms of every P ms;
                                       # the first outage starts at P/2
+: "${VIDEO:=0 1 3}"                   # camera feeds of VIDEO_KBIT kbit/s each
+: "${VIDEO_KBIT:=12500}"
 : "${DELAYS:=0}"                     # ms each way; jitter is 10 % of it
 : "${LOSSES:=0}"               # percent, independent per packet
 : "${RATES:=26}"               # Mbit/s
@@ -35,7 +37,7 @@ out=${1:?usage: campaign.sh OUT.csv}
 : "${SHARD:=0/1}"                     # I/N: this process takes run I of every N
 
 count() { set -- $1; echo $#; }
-runs=$(( $(count "$OUTAGES") * $(count "$DELAYS") * $(count "$LOSSES") * $(count "$RATES") * $(count "$REGULATOR") *
+runs=$(( $(count "$VIDEO") * $(count "$OUTAGES") * $(count "$DELAYS") * $(count "$LOSSES") * $(count "$RATES") * $(count "$REGULATOR") *
          $(count "$DROPS") * $(count "$NEWEST") * $(count "$VESSELS") * $(count "$INFLIGHT") *
          $(count "$NODELAY") * REPS ))
 each=$(( SECONDS_RUN + 12 ))  # brokers up, the boats' 3 s of waiting, teardown
@@ -46,7 +48,7 @@ echo "$runs runs, about $each s each: $(( runs * each / 3600 )) h $(( runs * eac
 KEYS="frames partial_frames incomplete doubles stale aged superseded accepted rejected silent_vessel_frames late_vessel_frames age_n age_p50_ms age_p95_ms age_p99_ms age_max_ms"
 BKEYS="messages bytes refused late_ms acts rtt_n rtt_p50_ms rtt_p95_ms rtt_p99_ms rtt_max_ms"
 if [ ! -s "$out" ]; then
-    echo "outage_ms,outage_every_ms,delay_ms,loss_pct,rate_mbit,regulator,drop,newest,vessels,inflight,nodelay,max_age_ms,seconds,rep,$(echo $KEYS | tr ' ' ','),$(echo $BKEYS | tr ' ' ','),status" > "$out"
+    echo "video_streams,video_kbit,outage_ms,outage_every_ms,delay_ms,loss_pct,rate_mbit,regulator,drop,newest,vessels,inflight,nodelay,max_age_ms,seconds,rep,$(echo $KEYS | tr ' ' ','),$(echo $BKEYS | tr ' ' ','),status" > "$out"
 fi
 
 field() { # field KEY LINE -> value, empty when absent
@@ -54,12 +56,13 @@ field() { # field KEY LINE -> value, empty when absent
 }
 
 shard_i=${SHARD%/*}; shard_n=${SHARD#*/}; idx=0
+for vs in $VIDEO; do
 for o in $OUTAGES; do om=${o%:*}; op=${o#*:}
 for d in $DELAYS; do for l in $LOSSES; do for r in $RATES; do for g in $REGULATOR; do
 for dr in $DROPS; do for nw in $NEWEST; do for v in $VESSELS; do for w in $INFLIGHT; do
 for nd in $NODELAY; do for rep in $(seq 1 "$REPS"); do
     idx=$((idx + 1)); [ $((idx % shard_n)) -eq "$shard_i" ] || continue
-    key="$om,$op,$d,$l,$r,$g,$dr,$nw,$v,$w,$nd,$MAX_AGE,$SECONDS_RUN,$rep,"
+    key="$vs,$VIDEO_KBIT,$om,$op,$d,$l,$r,$g,$dr,$nw,$v,$w,$nd,$MAX_AGE,$SECONDS_RUN,$rep,"
     grep -q "^$key" "$out" && continue
 
     conf="max_inflight_messages $w"
@@ -70,6 +73,7 @@ set_tcp_nodelay true"
     gflags="--drop $dr --max-age $MAX_AGE"; [ "$nw" = 1 ] && gflags="$gflags --newest"
     jitter=$(( d / 10 ))
     tmp=$(mktemp)
+    FDT_NETEM_VIDEO_STREAMS=$vs FDT_NETEM_VIDEO_KBIT=$VIDEO_KBIT \
     FDT_NETEM_OUTAGE_MS=$om FDT_NETEM_OUTAGE_EVERY_MS=$op FDT_NETEM_OUTAGE_START_MS=$((op / 2)) \
     FDT_NETEM_BROKER_CONF="$conf" "$here/fdt_netem.sh" --delay "$d" --jitter "$jitter" \
         --loss "$l" --rate "$r" -- bash -c "
@@ -89,5 +93,5 @@ set_tcp_nodelay true"
     [ -z "$bl" ] && status="${status}_no_boat"
     echo "$row$status" >> "$out"
     rm -f "$tmp" "$tmp.err"
-done; done; done; done; done; done; done; done; done; done; done
+done; done; done; done; done; done; done; done; done; done; done; done
 echo "campaign done: $out" >&2

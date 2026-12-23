@@ -32,3 +32,4 @@ tools/anticipation/fdt_anticipation
 # Scratch file of tests/test_db.c, removed by the test itself.
 fleet_dt_test_db.tmp
 tools/netem/fdt_linkrun
+tools/netem/fdt_videoload

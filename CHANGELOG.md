@@ -7,6 +7,12 @@ this project adheres to [SemVer](https://semver.org/).
 
 ### Added
 
+- `tools/netem/fdt_videoload` and `FDT_NETEM_VIDEO_STREAMS`: constant-rate
+  UDP traffic that stands for the camera feeds, from the boat side to the
+  ground side of the emulated link (12500 kbit/s per feed by default, the
+  rate StereoLabs recommends for H.264 HD1080 at 30 fps). The campaign
+  crosses it (`VIDEO`). `FDT_NETEM_QUEUE` sets the packets each end of the
+  link may hold; it was 100000 and is now 1000, the default of netem.
 - `tools/netem/campaign.sh`: crosses link outages (`OUTAGES`, a list of
   `D:P` in ms) and takes `SHARD=I/N` to split the runs over N processes.
   Defaults follow the revised design: outages as the main factor, no

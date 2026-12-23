@@ -93,7 +93,10 @@ tools/anticipation/fdt_anticipation: tools/anticipation/campaign.c $(LIB) $(TOOL
 	$(CC) $(CFLAGS) $< $(TOOLOBJ) $(LIB) $(LDLIBS) -o $@
 
 # The two ends of the emulated-network experiment (run under fdt_netem.sh).
-linkrun: tools/netem/fdt_linkrun
+linkrun: tools/netem/fdt_linkrun tools/netem/fdt_videoload
+
+tools/netem/fdt_videoload: tools/netem/videoload.c
+	$(CC) $(CFLAGS) $< -o $@
 
 tools/netem/fdt_linkrun: tools/netem/linkrun.c $(LIB) $(ADAPTOBJ)
 	$(CC) $(CFLAGS) $< $(ADAPTOBJ) $(LIB) $(LDLIBS) -o $@
