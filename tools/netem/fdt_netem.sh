@@ -78,14 +78,34 @@ $GNS ip addr add $GROUND_IP/24 dev fdt-ground && $GNS ip link set fdt-ground up
 NETEM=""
 [ "$DELAY" != 0 ] && NETEM="$NETEM delay ${DELAY}ms"
 [ "$DELAY" != 0 ] && [ "$JITTER" != 0 ] && NETEM="$NETEM ${JITTER}ms"
+NETEM_BASE=$NETEM
 [ "$LOSS" != 0 ] && NETEM="$NETEM loss random ${LOSS}%"
 [ "$RATE" != 0 ] && NETEM="$NETEM rate ${RATE}mbit"
-if [ -n "$NETEM" ]; then
+[ "$RATE" != 0 ] && NETEM_BASE="$NETEM_BASE rate ${RATE}mbit"
+# Link outages: with FDT_NETEM_OUTAGE_MS=D and FDT_NETEM_OUTAGE_EVERY_MS=P
+# the link delivers nothing, in both directions, for D ms out of every P ms.
+# The first outage starts FDT_NETEM_OUTAGE_START_MS (default P) after the
+# command starts, so the bridges come up on a working link.
+OUT_MS=${FDT_NETEM_OUTAGE_MS:-0}
+OUT_EVERY=${FDT_NETEM_OUTAGE_EVERY_MS:-0}
+OUT_START=${FDT_NETEM_OUTAGE_START_MS:-$OUT_EVERY}
+if [ "$OUT_MS" != 0 ] && { [ "$OUT_EVERY" = 0 ] || [ "$OUT_MS" -ge "$OUT_EVERY" ]; }; then
+    echo "$0: FDT_NETEM_OUTAGE_EVERY_MS must be larger than FDT_NETEM_OUTAGE_MS" >&2
+    exit 2
+fi
+if [ -n "$NETEM" ] || [ "$OUT_MS" != 0 ]; then
     # shellcheck disable=SC2086
     tc qdisc add dev fdt-boat root netem limit 100000 $NETEM || exit 5
     # shellcheck disable=SC2086
     $GNS tc qdisc add dev fdt-ground root netem limit 100000 $NETEM || exit 5
 fi
+link_set() {  # $1: extra netem words, empty for the working link
+    # shellcheck disable=SC2086
+    tc qdisc change dev fdt-boat root netem limit 100000 $NETEM_BASE $1
+    # shellcheck disable=SC2086
+    $GNS tc qdisc change dev fdt-ground root netem limit 100000 $NETEM_BASE $1
+}
+ms_sleep() { sleep "$(printf '%d.%03d' $(($1 / 1000)) $(($1 % 1000)))"; }
 
 cat > "$WORK/ground.conf" <<CONF
 listener $PORT $GROUND_IP
@@ -150,6 +170,19 @@ if [ $up != 1 ]; then
     cat "$WORK"/boat*.log | sed 's/^/  boat: /' >&2
     sed 's/^/  ground: /' "$WORK/ground.log" >&2
     exit 6
+fi
+
+if [ "$OUT_MS" != 0 ]; then
+    (
+        ms_sleep "$OUT_START"
+        while :; do
+            link_set "loss 100%"
+            ms_sleep "$OUT_MS"
+            if [ "$LOSS" != 0 ]; then link_set "loss random ${LOSS}%"; else link_set ""; fi
+            ms_sleep $((OUT_EVERY - OUT_MS))
+        done
+    ) &
+    PIDS="$PIDS $!"
 fi
 
 export FDT_BOAT_HOST=127.0.0.1 FDT_BOAT_PORT=$PORT
