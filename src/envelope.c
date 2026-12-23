@@ -75,7 +75,12 @@ long fdt_env_encode(const fdt_env_t *env, const uint8_t *payload, size_t plen,
     if (!kind_known(env->kind)) {
         return -1;
     }
-    if (cap < (size_t)FDT_ENV_HEADER_BYTES + plen) {
+    if ((env->flags & (uint8_t)~FDT_ENV_FLAG_STAMP) != 0) {
+        return -1;
+    }
+    const size_t ext = (env->flags & FDT_ENV_FLAG_STAMP)
+                           ? (size_t)FDT_ENV_STAMP_BYTES : 0;
+    if (cap < (size_t)FDT_ENV_HEADER_BYTES + ext + plen) {
         return -1;
     }
 
@@ -86,11 +91,14 @@ long fdt_env_encode(const fdt_env_t *env, const uint8_t *payload, size_t plen,
     *p++ = env->flags;
     put_u32(&p, env->seq);
     put_u32(&p, (uint32_t)plen);
+    if (ext > 0) {
+        put_u32(&p, env->stamp_ms);
+    }
 
     if (plen > 0) {
         memcpy(p, payload, plen);
     }
-    return (long)((size_t)FDT_ENV_HEADER_BYTES + plen);
+    return (long)((size_t)FDT_ENV_HEADER_BYTES + ext + plen);
 }
 
 long fdt_env_decode(const uint8_t *buf, size_t len, fdt_env_t *env,
@@ -114,16 +122,34 @@ long fdt_env_decode(const uint8_t *buf, size_t len, fdt_env_t *env,
     out.seq    = get_u32(&p);
     out.payload_len = get_u32(&p);
 
-    if (!kind_known(out.kind)) {
+    out.stamp_ms = 0;
+
+    if (!kind_known(out.kind) ||
+        (out.flags & (uint8_t)~FDT_ENV_FLAG_STAMP) != 0) {
         return -1;
     }
-    if (len < (size_t)FDT_ENV_HEADER_BYTES + (size_t)out.payload_len) {
+    const size_t ext = (out.flags & FDT_ENV_FLAG_STAMP)
+                           ? (size_t)FDT_ENV_STAMP_BYTES : 0;
+    /* Compared by subtraction: a hostile payload_len cannot wrap the sum. */
+    if (len - (size_t)FDT_ENV_HEADER_BYTES < ext ||
+        len - (size_t)FDT_ENV_HEADER_BYTES - ext < (size_t)out.payload_len) {
         return -1;
+    }
+    if (ext > 0) {
+        out.stamp_ms = get_u32(&p);
     }
 
     *env = out;
     if (payload_out != NULL) {
         *payload_out = (out.payload_len > 0) ? p : NULL;
     }
-    return (long)((size_t)FDT_ENV_HEADER_BYTES + (size_t)out.payload_len);
+    return (long)((size_t)FDT_ENV_HEADER_BYTES + ext +
+                  (size_t)out.payload_len);
+}
+
+int32_t fdt_env_age_ms(uint32_t now_ms, uint32_t stamp_ms)
+{
+    const uint32_t d = now_ms - stamp_ms; /* modulo 2^32 */
+    return (d <= 0x7FFFFFFFu) ? (int32_t)d
+                              : -(int32_t)(0xFFFFFFFFu - d) - 1;
 }

@@ -21,6 +21,8 @@ int fdt_regpub_init(fdt_regpub_t *rp, fdt_transport_t *tr, unsigned vessel,
     rp->messages = 0;
     rp->bytes    = 0;
     rp->refused  = 0;
+    rp->stamped  = 0;
+    rp->now_ms   = 0;
     for (int s = 0; s < FDT_SENSOR_COUNT; s++) {
         if (fdt_reg_init(&rp->reg[s], sensor_hz[s]) != 0) {
             return -1;
@@ -42,11 +44,13 @@ static int publish(fdt_regpub_t *rp, fdt_sensor_t s, uint32_t seq)
     const fdt_env_t env = { .magic = FDT_ENV_MAGIC,
                             .vessel = rp->vessel,
                             .kind = fdt_env_sensor_kind((int)s),
-                            .flags = 0,
+                            .flags = rp->stamped ? FDT_ENV_FLAG_STAMP : 0,
                             .seq = seq,
-                            .payload_len = (uint32_t)plen };
+                            .payload_len = (uint32_t)plen,
+                            .stamp_ms = rp->stamped ? rp->now_ms : 0 };
 
-    uint8_t frame[FDT_ENV_HEADER_BYTES + FDT_WIRE_SENSOR_MAX_BYTES];
+    uint8_t frame[FDT_ENV_HEADER_BYTES + FDT_ENV_STAMP_BYTES +
+                  FDT_WIRE_SENSOR_MAX_BYTES];
     const long n = fdt_env_encode(&env, payload, (size_t)plen,
                                   frame, sizeof frame);
     if (n < 0) {
@@ -75,6 +79,16 @@ int fdt_regpub_set_level(fdt_regpub_t *rp, const char *level)
         return -1;
     }
     rp->level = level;
+    return 0;
+}
+
+int fdt_regpub_set_clock(fdt_regpub_t *rp, uint32_t now_ms)
+{
+    if (rp == NULL) {
+        return -1;
+    }
+    rp->stamped = 1;
+    rp->now_ms  = now_ms;
     return 0;
 }
 
