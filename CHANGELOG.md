@@ -44,6 +44,14 @@ this project adheres to [SemVer](https://semver.org/).
   `config/mosquitto/boat.conf` on the other. `make netem-test` checks the
   delay the link adds and that only regulated messages cross the bridge.
 
+- `tools/netem/linkrun.c` (`make linkrun`): the two ends of the
+  emulated-network experiment. The boat end publishes the regulated or the
+  raw stream of N boats, stamped, and measures the round trip to the
+  actuation; the ground end assembles I^t, closes a frame every 125 ms,
+  answers each boat heard in it, and counts the frame symptoms of Section
+  V-B and the age of every reading on arrival. `FDT_NETEM_BROKER_CONF` passes
+  extra configuration lines to both brokers of `fdt_netem.sh`.
+
 ### Changed
 
 - `fdt_env_decode` and `fdt_env_encode` refuse an envelope with a reserved
