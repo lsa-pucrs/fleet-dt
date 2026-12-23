@@ -37,6 +37,13 @@ this project adheres to [SemVer](https://semver.org/).
   of Section V-B is still counted (`fdt_rx_doubles`), and the readings left
   out are counted too (`fdt_rx_superseded`).
 
+- `tools/netem/fdt_netem.sh`: the two brokers of the paper on an emulated
+  link, without root. Two network namespaces inside a user namespace, a veth
+  pair between them, a netem queue on each end (delay, jitter, loss, rate),
+  the ground broker on one side and the boat broker with the bridge rules of
+  `config/mosquitto/boat.conf` on the other. `make netem-test` checks the
+  delay the link adds and that only regulated messages cross the bridge.
+
 ### Changed
 
 - `fdt_env_decode` and `fdt_env_encode` refuse an envelope with a reserved
