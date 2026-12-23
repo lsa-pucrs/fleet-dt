@@ -7,6 +7,12 @@ this project adheres to [SemVer](https://semver.org/).
 
 ### Added
 
+- `tools/netem`: one broker and one bridge per boat, as in Section III of
+  the paper. `FDT_NETEM_BOATS=N` starts N boat brokers on consecutive ports,
+  each bridging only the topics of its vessel; `fdt_linkrun boat
+  --broker-per-vessel` publishes vessel k to broker k. The campaign uses it
+  by default (`PER_BOAT=1`). The earlier layout, all vessels behind one
+  bridge, stays available and is not the paper's architecture.
 - `tools/vessel3dof`: a simulated boat that responds to its command, for the
   measurements the injector's fixed sinusoid cannot support. Surge, sway and
   yaw after Menges and Rasheed, arXiv:2211.08360v2, equations (1) to (12),

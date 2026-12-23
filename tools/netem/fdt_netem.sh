@@ -93,35 +93,61 @@ allow_anonymous true
 user root
 ${FDT_NETEM_BROKER_CONF:-}
 CONF
-{
-    echo "listener $PORT 127.0.0.1"
-    echo "allow_anonymous true"
-    echo "user root"
-    [ -n "${FDT_NETEM_BROKER_CONF:-}" ] && echo "$FDT_NETEM_BROKER_CONF"
-    echo "connection ground"
-    echo "address $GROUND_IP:$PORT"
-    grep -E '^topic ' "$FDT_NETEM_ROOT/config/mosquitto/boat.conf"
-    echo "bridge_protocol_version mqttv50"
-    echo "restart_timeout 1"
-} > "$WORK/boat.conf"
+# One boat broker by default, with the topics of config/mosquitto/boat.conf.
+# With FDT_NETEM_BOATS=N there are N boat brokers, as in the paper, where
+# every boat runs its own: broker k listens on port PORT+k and bridges only
+# the topics of vessel k. All the bridges cross the same emulated link.
+BOATS=${FDT_NETEM_BOATS:-1}
+k=0
+while [ "$k" -lt "$BOATS" ]; do
+    if [ "$BOATS" = 1 ]; then conf="$WORK/boat.conf"; else conf="$WORK/boat$k.conf"; fi
+    {
+        echo "listener $((PORT + k)) 127.0.0.1"
+        echo "allow_anonymous true"
+        echo "user root"
+        [ -n "${FDT_NETEM_BROKER_CONF:-}" ] && echo "$FDT_NETEM_BROKER_CONF"
+        echo "connection ground$k"
+        echo "address $GROUND_IP:$PORT"
+        if [ "$BOATS" = 1 ]; then
+            grep -E '^topic ' "$FDT_NETEM_ROOT/config/mosquitto/boat.conf"
+        else
+            echo "remote_clientid fdt-boat-$k"
+            echo "topic fleet/$k/lsdt/# out 1 \"\" \"\""
+            echo "topic fleet/$k/goal in 1 \"\" \"\""
+            echo "topic fleet/$k/act in 1 \"\" \"\""
+        fi
+        echo "bridge_protocol_version mqttv50"
+        echo "restart_timeout 1"
+    } > "$conf"
+    k=$((k + 1))
+done
 
 $GNS mosquitto -c "$WORK/ground.conf" >"$WORK/ground.log" 2>&1 &
 PIDS="$PIDS $!"
-mosquitto -c "$WORK/boat.conf" >"$WORK/boat.log" 2>&1 &
-PIDS="$PIDS $!"
+if [ "$BOATS" = 1 ]; then
+    mosquitto -c "$WORK/boat.conf" >"$WORK/boat.log" 2>&1 &
+    PIDS="$PIDS $!"
+else
+    k=0
+    while [ "$k" -lt "$BOATS" ]; do
+        mosquitto -c "$WORK/boat$k.conf" >"$WORK/boat$k.log" 2>&1 &
+        PIDS="$PIDS $!"
+        k=$((k + 1))
+    done
+fi
 
 # Wait for both listeners and for the bridge to come up across the link.
 up=0
 for _ in $(seq 1 200); do
-    if grep -q "Connecting bridge" "$WORK/boat.log" 2>/dev/null &&
-       grep -Eq "New (bridge|client) connected" "$WORK/ground.log" 2>/dev/null; then
+    if [ "$(cat "$WORK"/boat*.log 2>/dev/null | grep -c "Connecting bridge")" -ge "$BOATS" ] &&
+       [ "$(grep -Ec "New (bridge|client) connected" "$WORK/ground.log" 2>/dev/null)" -ge "$BOATS" ]; then
         up=1; break
     fi
     sleep 0.1
 done
 if [ $up != 1 ]; then
     echo "$0: the bridge did not come up" >&2
-    sed 's/^/  boat: /' "$WORK/boat.log" >&2
+    cat "$WORK"/boat*.log | sed 's/^/  boat: /' >&2
     sed 's/^/  ground: /' "$WORK/ground.log" >&2
     exit 6
 fi
