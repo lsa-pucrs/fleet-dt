@@ -12,6 +12,17 @@ this project adheres to [SemVer](https://semver.org/).
   yaw after Menges and Rasheed, arXiv:2211.08360v2, equations (1) to (12),
   integrated with fourth-order Runge-Kutta. A tool, not part of the paper's
   model; it carries no parameter of the Jundiá boat.
+- `tools/anticipation`: the closed loop of the anticipated-operation
+  experiment. The simulated boat feeds the sensors, the Kalman filter fills
+  the state queue, one of four estimators (none, `fdt_predict` over the
+  history, a constant-velocity projection, the nominal model advanced over
+  the delay) gives the state the control law acts on, and the command reaches
+  the boat `d` ticks later. `make anticipation` builds the campaign program
+  (`fdt_anticipation`), kept out of `make bench`. The hull parameters in
+  `fdt_ant_nominal()` are provisional: with them the control law of the tool
+  does not hold a course, so the campaign's control measures are not results
+  yet. The tests use a fixture with a linear yaw damping, declared as not
+  being the hull.
 
 ## [0.1.0] - 2026-11-25
 

@@ -29,7 +29,7 @@ LIBOBJ  = $(LIBSRC:.c=.o)
 # V-B campaign rather than to the model. It is compiled once and linked into
 # whatever needs it.
 TOOLSRC = tools/injector/injector.c tools/worldgen/worldgen.c \
-          tools/vessel3dof/vessel3dof.c
+          tools/vessel3dof/vessel3dof.c tools/anticipation/anticipation.c
 TOOLOBJ = $(TOOLSRC:.c=.o)
 
 # Adapters with no external dependency: the Ardupilot link (MAVLink framing
@@ -56,7 +56,7 @@ RESULTS = results
 # collide with a broker already serving a fleet on 1883.
 MQTT_IT_PORT = 18830
 
-.PHONY: all lib test examples bench report syntax mqtt mqtt-test webots webots-worlds clean
+.PHONY: all lib test examples anticipation bench report syntax mqtt mqtt-test webots webots-worlds clean
 
 # Adapters needing a third-party SDK. Each skips with a notice rather than
 # failing the build, so a reader without the SDK still gets a green tree.
@@ -83,6 +83,13 @@ examples/%: examples/%.c $(LIB)
 	$(CC) $(CFLAGS) $< $(LIB) $(LDLIBS) -o $@
 
 tools/bench/bench_%: tools/bench/bench_%.c $(LIB) $(TOOLOBJ)
+	$(CC) $(CFLAGS) $< $(TOOLOBJ) $(LIB) $(LDLIBS) -o $@
+
+# The anticipated-operation experiment. Not part of `make bench`: at the
+# 1000 runs per cell of the campaign it takes far longer than the benches.
+anticipation: tools/anticipation/fdt_anticipation
+
+tools/anticipation/fdt_anticipation: tools/anticipation/campaign.c $(LIB) $(TOOLOBJ)
 	$(CC) $(CFLAGS) $< $(TOOLOBJ) $(LIB) $(LDLIBS) -o $@
 
 bench: $(BENCHBIN)
