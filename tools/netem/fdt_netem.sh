@@ -16,7 +16,9 @@
 #   FDT_GROUND_NS                     prefix that runs a command on the
 #                                     ground side: $FDT_GROUND_NS cmd args
 #
-# and its exit status is the script's. Everything is torn down on exit.
+# and its exit status is the script's. FDT_NETEM_BROKER_CONF, when set, holds
+# extra configuration lines for both brokers (for instance
+# "max_inflight_messages 0"). Everything is torn down on exit.
 # Needs: unshare, nsenter, ip, tc with sch_netem, mosquitto. Unprivileged
 # user namespaces must be enabled.
 set -u
@@ -89,11 +91,13 @@ cat > "$WORK/ground.conf" <<CONF
 listener $PORT $GROUND_IP
 allow_anonymous true
 user root
+${FDT_NETEM_BROKER_CONF:-}
 CONF
 {
     echo "listener $PORT 127.0.0.1"
     echo "allow_anonymous true"
     echo "user root"
+    [ -n "${FDT_NETEM_BROKER_CONF:-}" ] && echo "$FDT_NETEM_BROKER_CONF"
     echo "connection ground"
     echo "address $GROUND_IP:$PORT"
     grep -E '^topic ' "$FDT_NETEM_ROOT/config/mosquitto/boat.conf"

@@ -56,7 +56,7 @@ RESULTS = results
 # collide with a broker already serving a fleet on 1883.
 MQTT_IT_PORT = 18830
 
-.PHONY: all lib test examples anticipation netem-test bench report syntax mqtt mqtt-test webots webots-worlds clean
+.PHONY: all lib test examples anticipation linkrun netem-test bench report syntax mqtt mqtt-test webots webots-worlds clean
 
 # Adapters needing a third-party SDK. Each skips with a notice rather than
 # failing the build, so a reader without the SDK still gets a green tree.
@@ -91,6 +91,12 @@ anticipation: tools/anticipation/fdt_anticipation
 
 tools/anticipation/fdt_anticipation: tools/anticipation/campaign.c $(LIB) $(TOOLOBJ)
 	$(CC) $(CFLAGS) $< $(TOOLOBJ) $(LIB) $(LDLIBS) -o $@
+
+# The two ends of the emulated-network experiment (run under fdt_netem.sh).
+linkrun: tools/netem/fdt_linkrun
+
+tools/netem/fdt_linkrun: tools/netem/linkrun.c $(LIB) $(ADAPTOBJ)
+	$(CC) $(CFLAGS) $< $(ADAPTOBJ) $(LIB) $(LDLIBS) -o $@
 
 # The emulated link checks itself: its delay, and what crosses the bridge.
 # Needs unprivileged user namespaces, tc with netem and mosquitto.
