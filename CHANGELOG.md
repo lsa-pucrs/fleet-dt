@@ -7,6 +7,11 @@ this project adheres to [SemVer](https://semver.org/).
 
 ### Added
 
+- `tools/netem/campaign.sh`: crosses link outages (`OUTAGES`, a list of
+  `D:P` in ms) and takes `SHARD=I/N` to split the runs over N processes.
+  Defaults follow the revised design: outages as the main factor, no
+  constant delay or per-packet loss, 26 Mbit/s, fleets of 1, 8, 25 and 64,
+  120 s per run.
 - `tools/netem/fdt_netem.sh`: link outages. With `FDT_NETEM_OUTAGE_MS=D` and
   `FDT_NETEM_OUTAGE_EVERY_MS=P` the emulated link delivers nothing, in both
   directions, for D ms out of every P ms. Section III gives the bridge its
