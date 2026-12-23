@@ -52,6 +52,12 @@ this project adheres to [SemVer](https://semver.org/).
   V-B and the age of every reading on arrival. `FDT_NETEM_BROKER_CONF` passes
   extra configuration lines to both brokers of `fdt_netem.sh`.
 
+- `tools/netem/campaign.sh`: the campaign of the emulated-network
+  experiment. Crosses delay, loss, rate, regulator, receiver rules, fleet
+  size and the brokers' `max_inflight_messages` and `set_tcp_nodelay`, runs
+  each cell under `fdt_netem.sh`, and appends one CSV row per run. A run
+  already in the file is skipped; `DRY=1` prints the size of the campaign.
+
 ### Changed
 
 - `fdt_env_decode` and `fdt_env_encode` refuse an envelope with a reserved
