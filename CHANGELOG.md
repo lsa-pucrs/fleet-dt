@@ -23,6 +23,25 @@ this project adheres to [SemVer](https://semver.org/).
   does not hold a course, so the campaign's control measures are not results
   yet. The tests use a fixture with a linear yaw damping, declared as not
   being the hull.
+- A time stamp in the envelope, off by default. With `FDT_ENV_FLAG_STAMP`
+  set, four bytes follow the 16-byte header: the millisecond the sample left
+  its source, on a clock the sender and the receiver share.
+  `fdt_regpub_set_clock()` switches it on for a publisher; one never given a
+  clock sends the envelope of the paper, byte for byte.
+- Drop by age in the assembler (`fdt_rx_set_max_age`, `fdt_rx_set_now`): a
+  message whose stamp is older than the limit is dropped, in order or not.
+  Counted apart from stale messages (`fdt_rx_aged`, `fdt_rx_unstamped`).
+- Newest per frame in the assembler (`fdt_rx_set_newest_per_frame`): when a
+  sensor of a boat arrives more than once within a frame, an older reading
+  that arrives after a newer one no longer overwrites it. The double update
+  of Section V-B is still counted (`fdt_rx_doubles`), and the readings left
+  out are counted too (`fdt_rx_superseded`).
+
+### Changed
+
+- `fdt_env_decode` and `fdt_env_encode` refuse an envelope with a reserved
+  flag bit set. The header documented the flags as "must be zero" and did
+  not check them.
 
 ## [0.1.0] - 2026-11-25
 

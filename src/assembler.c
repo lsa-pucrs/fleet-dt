@@ -20,6 +20,12 @@ int fdt_rx_init(fdt_rx_t *rx, fdt_rx_slot_t *slots, size_t n,
     rx->doubles    = 0;
     rx->frames     = 0;
     rx->partial_frames = 0;
+    rx->newest_per_frame = 0;
+    rx->max_age_ms = -1;
+    rx->now_ms     = 0;
+    rx->aged       = 0;
+    rx->unstamped  = 0;
+    rx->superseded = 0;
     for (size_t k = 0; k < n; k++) {
         slots[k] = (fdt_rx_slot_t){0};
     }
@@ -30,6 +36,27 @@ void fdt_rx_set_drop_stale(fdt_rx_t *rx, int on)
 {
     if (rx != NULL) {
         rx->drop_stale = on;
+    }
+}
+
+void fdt_rx_set_max_age(fdt_rx_t *rx, int32_t max_age_ms)
+{
+    if (rx != NULL) {
+        rx->max_age_ms = max_age_ms;
+    }
+}
+
+void fdt_rx_set_now(fdt_rx_t *rx, uint32_t now_ms)
+{
+    if (rx != NULL) {
+        rx->now_ms = now_ms;
+    }
+}
+
+void fdt_rx_set_newest_per_frame(fdt_rx_t *rx, int on)
+{
+    if (rx != NULL) {
+        rx->newest_per_frame = on;
     }
 }
 
@@ -66,7 +93,31 @@ int fdt_rx_accept(fdt_rx_t *rx, const uint8_t *buf, size_t len)
         return -1;
     }
 
+    if (rx->max_age_ms >= 0) {
+        if (!(env.flags & FDT_ENV_FLAG_STAMP)) {
+            rx->unstamped++;
+        } else if (fdt_env_age_ms(rx->now_ms, env.stamp_ms) >
+                   rx->max_age_ms) {
+            rx->aged++;
+            return FDT_FS_STALE;
+        }
+    }
+
     fdt_rx_slot_t *slot = &rx->slots[env.vessel];
+    const uint8_t  bit  = (uint8_t)(1u << s);
+
+    /* Newest per frame: a reading older than the one this frame already
+     * applied for the sensor stays out. It is a double update all the same. */
+    if (rx->newest_per_frame && (slot->have & bit) &&
+        env.seq <= slot->fseq[s]) {
+        if (env.seq <= slot->sseq[s]) {
+            rx->stale++;
+        }
+        slot->twice = 1;
+        rx->superseded++;
+        return FDT_FS_STALE;
+    }
+
     int verdict = FDT_FS_FRESH;
     const int stale = (env.seq <= slot->sseq[s]);
     if (stale) {
@@ -91,10 +142,13 @@ int fdt_rx_accept(fdt_rx_t *rx, const uint8_t *buf, size_t len)
     if (!stale) {
         slot->sseq[s] = env.seq;
     }
-    if (slot->have & (uint8_t)(1u << s)) {
+    if (slot->have & bit) {
         slot->twice = 1;
     }
-    slot->have   |= (uint8_t)(1u << s);
+    if (!(slot->have & bit) || env.seq > slot->fseq[s]) {
+        slot->fseq[s] = env.seq;
+    }
+    slot->have |= bit;
     rx->accepted++;
     return verdict;
 }
@@ -157,6 +211,21 @@ uint64_t fdt_rx_incomplete(const fdt_rx_t *rx)
 uint64_t fdt_rx_doubles(const fdt_rx_t *rx)
 {
     return (rx == NULL) ? 0 : rx->doubles;
+}
+
+uint64_t fdt_rx_aged(const fdt_rx_t *rx)
+{
+    return (rx == NULL) ? 0 : rx->aged;
+}
+
+uint64_t fdt_rx_unstamped(const fdt_rx_t *rx)
+{
+    return (rx == NULL) ? 0 : rx->unstamped;
+}
+
+uint64_t fdt_rx_superseded(const fdt_rx_t *rx)
+{
+    return (rx == NULL) ? 0 : rx->superseded;
 }
 
 uint64_t fdt_rx_frames(const fdt_rx_t *rx)

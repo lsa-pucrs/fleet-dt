@@ -45,6 +45,8 @@ typedef struct {
     uint64_t         messages; /**< Messages the transport accepted. */
     uint64_t         bytes;    /**< Envelope + payload bytes accepted. */
     uint64_t         refused;  /**< Publishes the transport refused. */
+    int              stamped;  /**< Non-zero stamps every message. */
+    uint32_t         now_ms;   /**< The clock, as last set. */
 } fdt_regpub_t;
 
 /**
@@ -65,6 +67,18 @@ int fdt_regpub_init(fdt_regpub_t *rp, fdt_transport_t *tr, unsigned vessel,
  * @return 0 on success, -1 on a NULL argument.
  */
 int fdt_regpub_set_level(fdt_regpub_t *rp, const char *level);
+
+/**
+ * @brief Sets the clock and switches the time stamp on.
+ *
+ * From this call on every message carries @p now_ms, as last set, in its
+ * envelope (::FDT_ENV_FLAG_STAMP, four more bytes per message). Call it
+ * before fdt_regpub_tick(), and in raw mode before fdt_regpub_offer(). A
+ * publisher never given a clock sends the 16-byte envelope of the paper.
+ *
+ * @return 0 on success, -1 on a NULL argument.
+ */
+int fdt_regpub_set_clock(fdt_regpub_t *rp, uint32_t now_ms);
 
 /**
  * @brief Offers one sample of sensor @p s.
