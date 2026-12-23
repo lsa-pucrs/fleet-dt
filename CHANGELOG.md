@@ -5,6 +5,14 @@ this project adheres to [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `tools/vessel3dof`: a simulated boat that responds to its command, for the
+  measurements the injector's fixed sinusoid cannot support. Surge, sway and
+  yaw after Menges and Rasheed, arXiv:2211.08360v2, equations (1) to (12),
+  integrated with fourth-order Runge-Kutta. A tool, not part of the paper's
+  model; it carries no parameter of the Jundiá boat.
+
 ## [0.1.0] - 2026-11-25
 
 First public release: the companion artefact of the ICECS 2026 paper,
